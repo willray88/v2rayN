@@ -2,18 +2,20 @@ namespace ServiceLib.Handler;
 
 public static class SubscriptionHandler
 {
-    public static async Task UpdateProcess(Config config, string subId, bool blProxy, Func<bool, string, Task> updateFunc)
+    public static async Task UpdateProcess(Config config, string subId, bool blProxy,
+        Func<bool, string, IReadOnlySet<string>?, Task> updateHandler)
     {
-        await updateFunc?.Invoke(false, ResUI.MsgUpdateSubscriptionStart);
+        Task updateFunc(bool success, string message) => updateHandler(success, message, null);
+        await updateFunc(false, ResUI.MsgUpdateSubscriptionStart);
         var subItem = await AppManager.Instance.SubItems();
 
         if (subItem is not { Count: > 0 })
         {
-            await updateFunc?.Invoke(false, ResUI.MsgNoValidSubscription);
+            await updateFunc(false, ResUI.MsgNoValidSubscription);
             return;
         }
 
-        var successCount = 0;
+        var updatedSubscriptions = new HashSet<string>();
         foreach (var item in subItem)
         {
             try
@@ -26,13 +28,13 @@ public static class SubscriptionHandler
                 var hashCode = $"{item.Remarks}->";
                 if (item.Enabled == false)
                 {
-                    await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgSkipSubscriptionUpdate}");
+                    await updateFunc(false, $"{hashCode}{ResUI.MsgSkipSubscriptionUpdate}");
                     continue;
                 }
 
                 // Create download handler
                 var downloadHandle = CreateDownloadHandler(item, hashCode, updateFunc);
-                await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartGettingSubscriptions}");
+                await updateFunc(false, $"{hashCode}{ResUI.MsgStartGettingSubscriptions}");
 
                 // Get all subscription content (main subscription + additional subscriptions)
                 var result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle);
@@ -40,21 +42,21 @@ public static class SubscriptionHandler
                 // Process download result
                 if (await ProcessDownloadResult(config, item.Id, result, hashCode, updateFunc))
                 {
-                    successCount++;
+                    updatedSubscriptions.Add(item.Id);
                 }
 
-                await updateFunc?.Invoke(false, "-------------------------------------------------------");
+                await updateFunc(false, "-------------------------------------------------------");
             }
             catch (Exception ex)
             {
                 var hashCode = $"{item.Remarks}->";
                 Logging.SaveLog("UpdateSubscription", ex);
-                await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgFailedImportSubscription}: {ex.Message}");
-                await updateFunc?.Invoke(false, "-------------------------------------------------------");
+                await updateFunc(false, $"{hashCode}{ResUI.MsgFailedImportSubscription}: {ex.Message}");
+                await updateFunc(false, "-------------------------------------------------------");
             }
         }
 
-        await updateFunc?.Invoke(successCount > 0, $"{ResUI.MsgUpdateSubscriptionEnd}");
+        await updateHandler(updatedSubscriptions.Count > 0, ResUI.MsgUpdateSubscriptionEnd, updatedSubscriptions);
     }
 
     private static bool IsValidSubscription(SubItem item, string subId)

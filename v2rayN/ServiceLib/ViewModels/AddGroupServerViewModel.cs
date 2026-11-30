@@ -94,6 +94,7 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
             EMultipleLoad.Random => ResUI.TbRandom,
             EMultipleLoad.RoundRobin => ResUI.TbRoundRobin,
             EMultipleLoad.LeastLoad => ResUI.TbLeastLoad,
+            EMultipleLoad.PrimaryFirst => ResUI.TbPrimaryFirst,
             _ => ResUI.TbLeastPing,
         };
 
@@ -209,6 +210,7 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
                 var s when s == ResUI.TbRandom => EMultipleLoad.Random,
                 var s when s == ResUI.TbRoundRobin => EMultipleLoad.RoundRobin,
                 var s when s == ResUI.TbLeastLoad => EMultipleLoad.LeastLoad,
+                var s when s == ResUI.TbPrimaryFirst => EMultipleLoad.PrimaryFirst,
                 _ => EMultipleLoad.LeastPing,
             },
             SubChildItems = SelectedSubItem?.Id,
@@ -229,11 +231,6 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
             NoticeManager.Instance.Enqueue(ResUI.PleaseFillRemarks);
             return;
         }
-        if (ChildItemsObs.Count == 0 && SelectedSubItem?.Id.IsNullOrEmpty() == true)
-        {
-            NoticeManager.Instance.Enqueue(ResUI.PleaseAddAtLeastOneServer);
-            return;
-        }
         SelectedSource.CoreType = CoreType.IsNullOrEmpty() ? ECoreType.Xray : Enum.Parse<ECoreType>(CoreType);
         if (SelectedSource.CoreType is not (ECoreType.Xray or ECoreType.sing_box) ||
             SelectedSource.ConfigType is not (EConfigType.ProxyChain or EConfigType.PolicyGroup))
@@ -242,6 +239,26 @@ public partial class AddGroupServerViewModel : MyReactiveObject, ICloseable
         }
 
         var protocolExtra = GetUpdatedProtocolExtra();
+
+        if (protocolExtra.MultipleLoad == EMultipleLoad.PrimaryFirst)
+        {
+            if (SelectedSource.CoreType != ECoreType.Xray || SelectedSource.ConfigType != EConfigType.PolicyGroup)
+            {
+                NoticeManager.Instance.Enqueue(ResUI.MsgPrimaryFirstRequiresXray);
+                return;
+            }
+            var selectedNodes = await GroupProfileManager.GetSelectedChildProfileItems(protocolExtra);
+            if (ChildItemsObs.Count != 1 || selectedNodes.Count != 1 || !GroupProfileManager.IsValidPrimaryNode(selectedNodes[0]))
+            {
+                NoticeManager.Instance.Enqueue(ResUI.MsgPrimaryFirstSelectOne);
+                return;
+            }
+        }
+        else if (ChildItemsObs.Count == 0 && SelectedSubItem?.Id.IsNullOrEmpty() == true)
+        {
+            NoticeManager.Instance.Enqueue(ResUI.PleaseAddAtLeastOneServer);
+            return;
+        }
 
         SelectedSource.SetProtocolExtra(protocolExtra);
 

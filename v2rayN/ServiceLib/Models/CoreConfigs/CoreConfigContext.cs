@@ -8,6 +8,8 @@ public record CoreConfigContext
     public DNSItem? RawDnsItem { get; init; }
     public SimpleDNSItem SimpleDnsItem { get; init; } = new();
     public Dictionary<string, ProfileItem> AllProxiesMap { get; init; } = new();
+    internal Dictionary<string, PrimaryFirstMembers> PrimaryFirstGroups { get; init; } = new();
+    internal HashSet<string> UnavailablePrimaryFirstRoutes { get; init; } = [];
     public Config AppConfig { get; init; } = new();
     public FullConfigTemplateItem? FullConfigTemplate { get; init; } = new();
 
@@ -33,3 +35,5 @@ public record CoreConfigContext
     // Generation Context
     public Dictionary<object, string> CustomOutboundMap { get; init; } = new();
 }
+
+internal record PrimaryFirstMembers(string PrimaryId, IReadOnlyList<string> BackupIds);

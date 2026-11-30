@@ -1903,4 +1903,16 @@
   <data name="TbSortingProcess" xml:space="preserve">
     <value>行程</value>
   </data>
+  <data name="TbPrimaryFirst" xml:space="preserve">
+    <value>主節點優先</value>
+  </data>
+  <data name="MsgPrimaryFirstSelectOne" xml:space="preserve">
+    <value>請在子設定項 2 中選擇恰好一個有效的 Xray 主節點。</value>
+  </data>
+  <data name="MsgPrimaryFirstRequiresXray" xml:space="preserve">
+    <value>主節點優先僅適用於 Xray 策略組。</value>
+  </data>
+  <data name="MsgPrimaryFirstCannotNest" xml:space="preserve">
+    <value>請將主節點優先群組設為使用中的設定，或用作分流目標。</value>
+  </data>
 </root>

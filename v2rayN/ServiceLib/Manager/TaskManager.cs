@@ -5,9 +5,9 @@ public class TaskManager
     private static readonly Lazy<TaskManager> _instance = new(() => new());
     public static TaskManager Instance => _instance.Value;
     private Config _config;
-    private Func<bool, string, Task>? _updateFunc;
+    private Func<bool, string, IReadOnlySet<string>?, Task>? _updateFunc;
 
-    public void RegUpdateTask(Config config, Func<bool, string, Task> updateFunc)
+    public void RegUpdateTask(Config config, Func<bool, string, IReadOnlySet<string>?, Task> updateFunc)
     {
         _config = config;
         _updateFunc = updateFunc;
@@ -101,9 +101,9 @@ public class TaskManager
 
         foreach (var item in lstSubs)
         {
-            await SubscriptionHandler.UpdateProcess(_config, item.Id, true, async (success, msg) =>
+            await SubscriptionHandler.UpdateProcess(_config, item.Id, true, async (success, msg, updatedSubscriptions) =>
             {
-                await _updateFunc?.Invoke(success, msg);
+                await _updateFunc?.Invoke(success, msg, updatedSubscriptions);
                 if (success)
                 {
                     Logging.SaveLog($"Update subscription end. {msg}");
@@ -123,7 +123,7 @@ public class TaskManager
 
             await new UpdateService(_config, async (success, msg) =>
             {
-                await _updateFunc?.Invoke(false, msg);
+                await _updateFunc?.Invoke(false, msg, null);
             }).UpdateGeoFileAll();
         }
     }
@@ -137,7 +137,7 @@ public class TaskManager
         var msgs = await updateService.CheckHasUpdateOnlyAll(_config.CheckUpdateItem.UpdateViaProxy);
         foreach (var msg in msgs)
         {
-            await _updateFunc?.Invoke(false, msg);
+            await _updateFunc?.Invoke(false, msg, null);
         }
         NoticeManager.Instance.Enqueue(string.Join("\n", msgs));
 

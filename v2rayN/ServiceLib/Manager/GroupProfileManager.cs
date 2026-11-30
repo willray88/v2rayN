@@ -82,14 +82,55 @@ public class GroupProfileManager
             return [];
         }
 
-        var items = new List<ProfileItem>();
-        items.AddRange(await GetSubChildProfileItems(protocolExtra));
-        items.AddRange(await GetSelectedChildProfileItems(protocolExtra));
-
-        return items;
+        var subscriptionItems = await GetSubChildProfileItems(protocolExtra);
+        var selectedItems = await GetSelectedChildProfileItems(protocolExtra);
+        return protocolExtra.MultipleLoad == EMultipleLoad.PrimaryFirst
+            ? [.. selectedItems.Concat(subscriptionItems).DistinctBy(item => item.IndexId)]
+            : [.. subscriptionItems, .. selectedItems];
     }
 
-    private static async Task<List<ProfileItem>> GetSelectedChildProfileItems(ProtocolExtraItem? extra)
+    internal static bool IsPrimaryFirstGroup(ProfileItem item) =>
+        item.ConfigType == EConfigType.PolicyGroup && item.GetProtocolExtra().MultipleLoad == EMultipleLoad.PrimaryFirst;
+
+    internal static bool IsValidPrimaryNode(ProfileItem item) =>
+        !item.IndexId.IsNullOrEmpty()
+        && (Global.XraySupportConfigType.Contains(item.ConfigType) || item.ConfigType == EConfigType.Outbound)
+        && NodeValidator.Validate(item, ECoreType.Xray).Success
+        && (item.ConfigType != EConfigType.Outbound
+            || File.Exists(item.Address)
+            || (!item.Address.IsNullOrEmpty() && File.Exists(Utils.GetConfigPath(item.Address))));
+
+    internal static async Task<bool> UsesUpdatedPrimaryFirstSubscription(Config config, ProfileItem? activeProfile,
+        IReadOnlySet<string> updatedSubscriptions)
+    {
+        if (activeProfile == null || AppManager.Instance.GetCoreType(activeProfile, activeProfile.ConfigType) != ECoreType.Xray)
+        {
+            return false;
+        }
+        bool HasUpdatedSubscription(ProfileItem item) =>
+            IsPrimaryFirstGroup(item) && item.GetProtocolExtra().SubChildItems is { } subId && updatedSubscriptions.Contains(subId);
+
+        if (HasUpdatedSubscription(activeProfile))
+        {
+            return true;
+        }
+
+        var routing = await ConfigHandler.GetDefaultRouting(config);
+        var rules = JsonUtils.Deserialize<List<RulesItem>>(routing?.RuleSet) ?? [];
+        foreach (var target in rules.Where(rule => rule.Enabled && rule.RuleType != ERuleType.DNS
+                     && !rule.OutboundTag.IsNullOrEmpty() && !Global.OutboundTags.Contains(rule.OutboundTag))
+                     .Select(rule => rule.OutboundTag).Distinct())
+        {
+            var profile = await AppManager.Instance.GetProfileItemViaRemarks(target);
+            if (profile != null && HasUpdatedSubscription(profile))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static async Task<List<ProfileItem>> GetSelectedChildProfileItems(ProtocolExtraItem? extra)
     {
         if (extra == null || extra.ChildItems.IsNullOrEmpty())
         {
@@ -107,7 +148,7 @@ public class GroupProfileManager
         return ordered;
     }
 
-    private static async Task<List<ProfileItem>> GetSubChildProfileItems(ProtocolExtraItem? extra)
+    internal static async Task<List<ProfileItem>> GetSubChildProfileItems(ProtocolExtraItem? extra)
     {
         if (extra == null || extra.SubChildItems.IsNullOrEmpty())
         {

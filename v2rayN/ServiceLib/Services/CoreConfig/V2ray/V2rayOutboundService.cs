@@ -4,14 +4,8 @@ public partial class CoreConfigV2rayService
 {
     private void GenOutbounds()
     {
-        var proxyOutboundList = BuildAllProxyOutbounds();
+        var proxyOutboundList = BuildProxyOutboundsAndBalancers(_node, Global.ProxyTag);
         _coreConfig.outbounds.InsertRange(0, proxyOutboundList);
-        if (proxyOutboundList.Count(n => n.tag.StartsWith(Global.ProxyTag)) > 1)
-        {
-            var multipleLoad = _node.GetProtocolExtra().MultipleLoad ?? EMultipleLoad.LeastPing;
-            GenObservatory(multipleLoad);
-            GenBalancer(multipleLoad);
-        }
         if (context.IsTunEnabled)
         {
             _coreConfig.outbounds.Add(BuildDnsOutbound());

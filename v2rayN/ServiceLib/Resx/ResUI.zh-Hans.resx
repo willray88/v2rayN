@@ -1897,4 +1897,16 @@
   <data name="menuAddMasqueServer" xml:space="preserve">
     <value>添加 [MASQUE]</value>
   </data>
+  <data name="TbPrimaryFirst" xml:space="preserve">
+    <value>主节点优先</value>
+  </data>
+  <data name="MsgPrimaryFirstSelectOne" xml:space="preserve">
+    <value>请在子配置项 2 中选择恰好一个有效的 Xray 主节点。</value>
+  </data>
+  <data name="MsgPrimaryFirstRequiresXray" xml:space="preserve">
+    <value>主节点优先仅适用于 Xray 策略组。</value>
+  </data>
+  <data name="MsgPrimaryFirstCannotNest" xml:space="preserve">
+    <value>请将主节点优先组设为活动配置或用作分流目标。</value>
+  </data>
 </root>

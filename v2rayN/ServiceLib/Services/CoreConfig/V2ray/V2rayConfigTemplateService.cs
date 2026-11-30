@@ -129,6 +129,20 @@ public partial class CoreConfigV2rayService
             // Ensure routing node exists
             fullConfigTemplateNode["routing"] ??= new JsonObject();
 
+            var internalRules = _coreConfig.routing.rules.Where(rule =>
+                rule.inboundTag?.Any(tag => tag.StartsWith(PrimaryFirstInternalTagPrefix, StringComparison.Ordinal)) == true)
+                .ToList();
+            if (internalRules.Count > 0)
+            {
+                var templateRules = fullConfigTemplateNode["routing"]!["rules"] as JsonArray ?? [];
+                var rules = JsonNode.Parse(JsonUtils.Serialize(internalRules))!.AsArray();
+                foreach (var rule in templateRules)
+                {
+                    rules.Add(rule?.DeepClone());
+                }
+                fullConfigTemplateNode["routing"]!["rules"] = rules;
+            }
+
             // Handle balancers - append instead of override
             if (fullConfigTemplateNode["routing"]["balancers"] is JsonArray customBalancersNode)
             {
@@ -180,6 +194,11 @@ public partial class CoreConfigV2rayService
         var coreConfigOutboundsNode = coreConfigNode?["outbounds"] as JsonArray ?? [];
         foreach (var outbound in coreConfigOutboundsNode)
         {
+            if (outbound?["tag"]?.GetValue<string>()?.StartsWith(PrimaryFirstInternalTagPrefix, StringComparison.Ordinal) == true)
+            {
+                customOutboundsNode.Add(outbound.DeepClone());
+                continue;
+            }
             if (outbound?["protocol"]?.ToString()?.ToLower() is "blackhole" or "dns" or "freedom")
             {
                 if (fullConfigTemplate.AddProxyOnly == true)

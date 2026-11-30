@@ -3475,6 +3475,42 @@ namespace ServiceLib.Resx {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Primary first.
+        /// </summary>
+        public static string TbPrimaryFirst {
+            get {
+                return ResourceManager.GetString("TbPrimaryFirst", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Select exactly one valid Xray primary node in Child configuration 2..
+        /// </summary>
+        public static string MsgPrimaryFirstSelectOne {
+            get {
+                return ResourceManager.GetString("MsgPrimaryFirstSelectOne", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Primary first requires an Xray policy group..
+        /// </summary>
+        public static string MsgPrimaryFirstRequiresXray {
+            get {
+                return ResourceManager.GetString("MsgPrimaryFirstRequiresXray", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Use a Primary first group as the active profile or as a routing target..
+        /// </summary>
+        public static string MsgPrimaryFirstCannotNest {
+            get {
+                return ResourceManager.GetString("MsgPrimaryFirstCannotNest", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Most Stable 的本地化字符串。
         /// </summary>
         public static string TbLeastLoad {

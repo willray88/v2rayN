@@ -361,7 +361,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         await Task.CompletedTask;
     }
 
-    private async Task UpdateTaskHandler(bool success, string msg)
+    private Task UpdateTaskHandler(bool success, string msg) => UpdateTaskHandler(success, msg, null);
+
+    private async Task UpdateTaskHandler(bool success, string msg, IReadOnlySet<string>? updatedSubscriptions)
     {
         NoticeManager.Instance.SendMessageEx(msg);
         if (success)
@@ -376,9 +378,10 @@ public partial class MainWindowViewModel : MyReactiveObject
             }
             else
             {
-                // The activity config belongs to the current group.
                 var profile = await AppManager.Instance.GetProfileItem(_config.IndexId);
-                if (profile != null && profile.Subid == _config.SubIndexId)
+                if ((profile != null && profile.Subid == _config.SubIndexId)
+                    || (updatedSubscriptions is { Count: > 0 }
+                        && await GroupProfileManager.UsesUpdatedPrimaryFirstSubscription(_config, profile, updatedSubscriptions)))
                 {
                     await Reload();
                 }

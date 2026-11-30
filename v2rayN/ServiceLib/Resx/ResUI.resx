@@ -1905,4 +1905,16 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="menuAddMasqueServer" xml:space="preserve">
     <value>Add [MASQUE]</value>
   </data>
+  <data name="TbPrimaryFirst" xml:space="preserve">
+    <value>Primary first</value>
+  </data>
+  <data name="MsgPrimaryFirstSelectOne" xml:space="preserve">
+    <value>Select exactly one valid Xray primary node in Child configuration 2.</value>
+  </data>
+  <data name="MsgPrimaryFirstRequiresXray" xml:space="preserve">
+    <value>Primary first requires an Xray policy group.</value>
+  </data>
+  <data name="MsgPrimaryFirstCannotNest" xml:space="preserve">
+    <value>Use a Primary first group as the active profile or as a routing target.</value>
+  </data>
 </root>

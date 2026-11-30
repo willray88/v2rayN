@@ -90,6 +90,10 @@ public class CoreConfigContextBuilder
                     validatorResult.Warnings.AddRange(ruleNodeValidatorResult.Errors.Select(e =>
                         string.Format(ResUI.MsgRoutingRuleOutboundNodeError, ruleItem.Remarks, ruleItem.OutboundTag,
                             e)));
+                    if (coreType == ECoreType.Xray && GroupProfileManager.IsPrimaryFirstGroup(ruleOutboundNode))
+                    {
+                        context.UnavailablePrimaryFirstRoutes.Add(ruleItem.OutboundTag);
+                    }
                     ruleItem.OutboundTag = Global.ProxyTag;
                     continue;
                 }
@@ -261,7 +265,8 @@ public class CoreConfigContextBuilder
     {
         var result = NodeValidatorResult.Empty();
 
-        if (node.Subid.IsNullOrEmpty() || node.ConfigType == EConfigType.Custom)
+        if (node.Subid.IsNullOrEmpty() || node.ConfigType == EConfigType.Custom
+            || GroupProfileManager.IsPrimaryFirstGroup(node))
         {
             return (null, result);
         }
@@ -444,6 +449,11 @@ public class CoreConfigContextBuilder
         HashSet<string> globalVisitedGroup,
         HashSet<string> ancestorsGroup)
     {
+        if (GroupProfileManager.IsPrimaryFirstGroup(node))
+        {
+            return await RegisterPrimaryFirstGroupAsync(context, node);
+        }
+
         var (groupChildList, _) = await GroupProfileManager.GetChildProfileItems(node);
         List<string> childIndexIdList = [];
         var childNodeValidatorResult = NodeValidatorResult.Empty();
@@ -453,6 +463,13 @@ public class CoreConfigContextBuilder
             {
                 childNodeValidatorResult.Errors.Add(
                     string.Format(ResUI.MsgGroupCycleDependency, node.Remarks, childNode.Remarks));
+                continue;
+            }
+
+            if (GroupProfileManager.IsPrimaryFirstGroup(childNode))
+            {
+                childNodeValidatorResult.Errors.Add(string.Format(ResUI.MsgGroupChildNodeError,
+                    node.Remarks, childNode.Remarks, ResUI.MsgPrimaryFirstCannotNest));
                 continue;
             }
 
@@ -506,5 +523,51 @@ public class CoreConfigContextBuilder
         node.SetProtocolExtra(node.GetProtocolExtra() with { ChildItems = Utils.List2String(childIndexIdList) });
         context.AllProxiesMap[node.IndexId] = node;
         return childNodeValidatorResult;
+    }
+
+    private static async Task<NodeValidatorResult> RegisterPrimaryFirstGroupAsync(CoreConfigContext context,
+        ProfileItem node)
+    {
+        var result = NodeValidatorResult.Empty();
+        if (context.RunCoreType != ECoreType.Xray)
+        {
+            result.Errors.Add(ResUI.MsgPrimaryFirstRequiresXray);
+            return result;
+        }
+
+        var extra = node.GetProtocolExtra();
+        var selectedIds = Utils.String2List(extra.ChildItems) ?? [];
+        var selected = await GroupProfileManager.GetSelectedChildProfileItems(extra);
+        if (selectedIds.Count != 1 || selected.Count != 1 || !GroupProfileManager.IsValidPrimaryNode(selected[0]))
+        {
+            result.Errors.Add(ResUI.MsgPrimaryFirstSelectOne);
+            return result;
+        }
+
+        var primary = selected[0];
+        var primaryResult = await RegisterSingleNodeAsync(context, primary);
+        result.Errors.AddRange(primaryResult.Errors);
+        result.Warnings.AddRange(primaryResult.Warnings);
+        if (!primaryResult.Success)
+        {
+            return result;
+        }
+
+        var subscriptionItems = await GroupProfileManager.GetSubChildProfileItems(extra);
+        var backupIds = new List<string>();
+        foreach (var backup in subscriptionItems.DistinctBy(item => item.IndexId).Where(item => item.IndexId != primary.IndexId))
+        {
+            var backupResult = await RegisterSingleNodeAsync(context, backup);
+            result.Warnings.AddRange(backupResult.Warnings.Concat(backupResult.Errors).Select(message =>
+                string.Format(ResUI.MsgGroupChildNodeWarning, node.Remarks, backup.Remarks, message)));
+            if (backupResult.Success)
+            {
+                backupIds.Add(backup.IndexId);
+            }
+        }
+
+        context.PrimaryFirstGroups[node.IndexId] = new(primary.IndexId, backupIds);
+        context.AllProxiesMap[node.IndexId] = node;
+        return result;
     }
 }

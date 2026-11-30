@@ -1,9 +1,19 @@
+using Avalonia.Collections;
 using v2rayN.Desktop.Base;
 
 namespace v2rayN.Desktop.Views;
 
 public partial class AddGroupServerWindow : WindowBase<AddGroupServerViewModel>
 {
+    private readonly AvaloniaList<string> _policyGroupTypes =
+    [
+        ResUI.TbLeastPing,
+        ResUI.TbFallback,
+        ResUI.TbRandom,
+        ResUI.TbRoundRobin,
+        ResUI.TbLeastLoad,
+    ];
+
     public AddGroupServerWindow()
     {
         InitializeComponent();
@@ -14,13 +24,24 @@ public partial class AddGroupServerWindow : WindowBase<AddGroupServerViewModel>
         tabControl.SelectionChanged += TabControl_SelectionChanged;
 
         cmbCoreType.ItemsSource = Global.CoreTypes;
-        cmbPolicyGroupType.ItemsSource = new List<string>
+        cmbPolicyGroupType.ItemsSource = _policyGroupTypes;
+        cmbCoreType.SelectionChanged += (_, _) =>
         {
-            ResUI.TbLeastPing,
-            ResUI.TbFallback,
-            ResUI.TbRandom,
-            ResUI.TbRoundRobin,
-            ResUI.TbLeastLoad,
+            if (cmbCoreType.SelectedValue as string == nameof(ECoreType.Xray))
+            {
+                if (!_policyGroupTypes.Contains(ResUI.TbPrimaryFirst))
+                {
+                    _policyGroupTypes.Add(ResUI.TbPrimaryFirst);
+                }
+            }
+            else if (cmbCoreType.SelectedValue as string == nameof(ECoreType.sing_box))
+            {
+                if (cmbPolicyGroupType.SelectedValue as string == ResUI.TbPrimaryFirst)
+                {
+                    cmbPolicyGroupType.SelectedValue = ResUI.TbLeastPing;
+                }
+                _policyGroupTypes.Remove(ResUI.TbPrimaryFirst);
+            }
         };
         cmbFilter.ItemsSource = Global.PolicyGroupDefaultFilterList;
 

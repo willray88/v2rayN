@@ -52,6 +52,8 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
 
             GenRouting();
 
+            FinalizePrimaryFirstObservatory();
+
             GenDns();
 
             GenStatistic();
@@ -174,18 +176,10 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
                 _coreConfig.inbounds.Add(inbound);
 
                 var tag = Global.ProxyTag + inbound.port.ToString();
-                var isBalancer = false;
                 //outbound
-                var proxyOutbounds =
-                    new CoreConfigV2rayService(context with { Node = item }).BuildAllProxyOutbounds(tag);
-                _coreConfig.outbounds.AddRange(proxyOutbounds);
-                if (proxyOutbounds.Count(n => n.tag.StartsWith(tag)) > 1)
-                {
-                    isBalancer = true;
-                    var multipleLoad = _node.GetProtocolExtra().MultipleLoad ?? EMultipleLoad.LeastPing;
-                    GenObservatory(multipleLoad, tag);
-                    GenBalancer(multipleLoad, tag);
-                }
+                _coreConfig.outbounds.AddRange(BuildProxyOutboundsAndBalancers(item, tag));
+                var balancerTag = tag + Global.BalancerTagSuffix;
+                var isBalancer = _coreConfig.routing.balancers?.Any(balancer => balancer.tag == balancerTag) == true;
 
                 //rule
                 RulesItem4Ray rule = new()
@@ -196,11 +190,13 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
                 };
                 if (isBalancer)
                 {
-                    rule.balancerTag = tag + Global.BalancerTagSuffix;
+                    rule.balancerTag = balancerTag;
                     rule.outboundTag = null;
                 }
                 _coreConfig.routing.rules.Add(rule);
             }
+
+            FinalizePrimaryFirstObservatory();
 
             if (_config.CoreBasicItem.EnableFragment)
             {
@@ -258,10 +254,10 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
             }
 
             GenLog();
+            _coreConfig.routing.rules.Clear();
             GenOutbounds();
 
             _coreConfig.routing.domainStrategy = Global.AsIs;
-            _coreConfig.routing.rules.Clear();
             _coreConfig.inbounds.Clear();
             _coreConfig.inbounds.Add(new()
             {
