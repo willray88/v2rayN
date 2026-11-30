@@ -3,6 +3,7 @@ namespace ServiceLib.Services.CoreConfig;
 public partial class CoreConfigV2rayService
 {
     private const string PrimaryFirstInternalTagPrefix = "v2rayn-primary-first-";
+    private const string PrimaryFirstProbeInterval = "15s";
 
     private void GenObservatory(EMultipleLoad multipleLoad, string baseTagName = Global.ProxyTag)
     {
@@ -165,9 +166,9 @@ public partial class CoreConfigV2rayService
         _coreConfig.observatory ??= new()
         {
             probeUrl = _config.SpeedTestItem.SpeedPingTestUrl,
-            probeInterval = "3m",
-            enableConcurrency = true,
         };
+        _coreConfig.observatory.probeInterval = PrimaryFirstProbeInterval;
+        _coreConfig.observatory.enableConcurrency = true;
         _coreConfig.observatory.subjectSelector ??= [];
         _coreConfig.observatory.subjectSelector.AddRange([primaryTag, backupSelector]);
 
@@ -205,6 +206,10 @@ public partial class CoreConfigV2rayService
         // Xray resolves a single observatory. Keep the burst samples required by leastLoad and
         // have the same observatory report health and latency for roundRobin and leastPing.
         burst.subjectSelector = [.. (burst.subjectSelector ?? []).Concat(observatory.subjectSelector ?? []).Distinct()];
+        if (burst.pingConfig is { } pingConfig)
+        {
+            pingConfig.interval = PrimaryFirstProbeInterval;
+        }
         _coreConfig.observatory = null;
     }
 }

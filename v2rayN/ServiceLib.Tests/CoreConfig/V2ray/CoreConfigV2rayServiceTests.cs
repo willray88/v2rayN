@@ -77,6 +77,7 @@ public class CoreConfigV2rayServiceTests
         await cfg.outbounds.Should().Contain(o => o.tag.StartsWith("proxy-2-", StringComparison.Ordinal));
         await cfg.routing.balancers.Should().NotBeNull();
         await cfg.routing.balancers!.Should().Contain(b => b.tag == Global.ProxyTag + Global.BalancerTagSuffix);
+        await cfg.observatory!.probeInterval.Should().BeEqualTo("3m");
     }
 
     [Test]
