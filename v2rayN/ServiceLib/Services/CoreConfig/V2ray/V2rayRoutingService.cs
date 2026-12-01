@@ -68,7 +68,9 @@ public partial class CoreConfigV2rayService
                     .ToList() ?? [];
                 if (balancerTagList.Count > 0)
                 {
-                    foreach (var rulesItem in _coreConfig.routing.rules.Where(r => balancerTagList.Contains(r.outboundTag + Global.BalancerTagSuffix)))
+                    foreach (var rulesItem in _coreConfig.routing.rules.Where(r =>
+                                 r.inboundTag?.Any(IsInternalBalancerTag) != true
+                                 && balancerTagList.Contains(r.outboundTag + Global.BalancerTagSuffix)))
                     {
                         rulesItem.balancerTag = rulesItem.outboundTag + Global.BalancerTagSuffix;
                         rulesItem.outboundTag = null;

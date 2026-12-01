@@ -130,7 +130,7 @@ public partial class CoreConfigV2rayService
             fullConfigTemplateNode["routing"] ??= new JsonObject();
 
             var internalRules = _coreConfig.routing.rules.Where(rule =>
-                rule.inboundTag?.Any(tag => tag.StartsWith(PrimaryFirstInternalTagPrefix, StringComparison.Ordinal)) == true)
+                rule.inboundTag?.Any(IsInternalBalancerTag) == true)
                 .ToList();
             if (internalRules.Count > 0)
             {
@@ -188,13 +188,18 @@ public partial class CoreConfigV2rayService
             }
         }
 
+        if (HasHealthCheckedBalancer)
+        {
+            ApplyHealthCheckedTemplateObservatory(fullConfigTemplateNode);
+        }
+
         var customOutboundsNode = new JsonArray();
 
         var coreConfigNode = JsonNode.Parse(coreConfigContent);
         var coreConfigOutboundsNode = coreConfigNode?["outbounds"] as JsonArray ?? [];
         foreach (var outbound in coreConfigOutboundsNode)
         {
-            if (outbound?["tag"]?.GetValue<string>()?.StartsWith(PrimaryFirstInternalTagPrefix, StringComparison.Ordinal) == true)
+            if (outbound?["tag"]?.GetValue<string>() is { } outboundTag && IsInternalBalancerTag(outboundTag))
             {
                 customOutboundsNode.Add(outbound.DeepClone());
                 continue;
@@ -239,6 +244,34 @@ public partial class CoreConfigV2rayService
         fullConfigTemplateNode["outbounds"] = customOutboundsNode;
 
         return JsonUtils.Serialize(fullConfigTemplateNode);
+    }
+
+    private static bool IsInternalBalancerTag(string tag) =>
+        tag.StartsWith(PrimaryFirstInternalTagPrefix, StringComparison.Ordinal)
+        || tag.StartsWith(HealthCheckedBalancerTagPrefix, StringComparison.Ordinal);
+
+    private void ApplyHealthCheckedTemplateObservatory(JsonNode template)
+    {
+        var observatory = template["observatory"] as JsonObject;
+        if (template["burstObservatory"] is not JsonObject burst)
+        {
+            observatory!["probeInterval"] = FastProbeInterval;
+            observatory["enableConcurrency"] = true;
+            return;
+        }
+
+        var selectors = (burst["subjectSelector"]?.AsArray() ?? [])
+            .Concat(observatory?["subjectSelector"]?.AsArray() ?? [])
+            .Select(selector => selector!.GetValue<string>())
+            .Distinct();
+        burst["subjectSelector"] = JsonNode.Parse(JsonUtils.Serialize(selectors));
+        var pingConfig = (burst["pingConfig"] ??= new JsonObject()).AsObject();
+        pingConfig["destination"] ??= observatory?["probeUrl"]?.DeepClone() ?? JsonValue.Create(_config.SpeedTestItem.SpeedPingTestUrl);
+        pingConfig["interval"] = FastProbeInterval;
+        pingConfig["sampling"] = 1;
+        pingConfig["timeout"] = FastProbeTimeout;
+        pingConfig.Remove("connectivity");
+        template.AsObject().Remove("observatory");
     }
 
     private void ApplyOutboundBindInterface()

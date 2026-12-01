@@ -52,7 +52,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
 
             GenRouting();
 
-            FinalizePrimaryFirstObservatory();
+            FinalizeFastObservatory();
 
             GenDns();
 
@@ -196,7 +196,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
                 _coreConfig.routing.rules.Add(rule);
             }
 
-            FinalizePrimaryFirstObservatory();
+            FinalizeFastObservatory();
 
             if (_config.CoreBasicItem.EnableFragment)
             {

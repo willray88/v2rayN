@@ -311,20 +311,44 @@ public class CoreManager
             return null;
         }
 
+        XrayRoundRobinStartup? startup = null;
         try
         {
+            if (coreInfo.CoreType == ECoreType.Xray)
+            {
+                startup = await XrayRoundRobinStartup.PrepareAsync(Utils.GetBinConfigPath(configPath));
+                configPath = startup?.ConfigFileName ?? configPath;
+            }
+
+            ProcessService? process;
             if (mayNeedSudo
                 && ShouldRunAsSudo(isTunLaunch, coreInfo.CoreType, Utils.IsNonWindows()))
             {
                 _linuxSudo = true;
                 await CoreAdminManager.Instance.Init(_config, _updateFunc);
-                return await CoreAdminManager.Instance.RunProcessAsLinuxSudo(fileName, coreInfo, configPath);
+                process = await CoreAdminManager.Instance.RunProcessAsLinuxSudo(fileName, coreInfo, configPath);
+            }
+            else
+            {
+                process = await RunProcessNormal(fileName, coreInfo, configPath, displayLog);
             }
 
-            return await RunProcessNormal(fileName, coreInfo, configPath, displayLog);
+            if (startup is not null)
+            {
+                if (process is null)
+                {
+                    startup.DeleteConfigFile();
+                }
+                else
+                {
+                    _ = startup.CompleteAsync(process);
+                }
+            }
+            return process;
         }
         catch (Exception ex)
         {
+            startup?.DeleteConfigFile();
             Logging.SaveLog(_tag, ex);
             await UpdateFunc(mayNeedSudo, ex.Message);
             return null;

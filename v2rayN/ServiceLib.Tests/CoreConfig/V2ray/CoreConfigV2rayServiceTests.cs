@@ -81,6 +81,133 @@ public class CoreConfigV2rayServiceTests
     }
 
     [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(12)]
+    public async Task GenerateClientConfigContent_LoadBalancing_UsesOnlyProbedGroupMembers(int count)
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var children = Enumerable.Range(1, count)
+            .Select(i => CoreConfigTestFactory.CreateSocksNode(ECoreType.Xray, $"n{i}", $"node-{i}")).ToArray();
+        var group = CoreConfigTestFactory.CreatePolicyGroupNode(ECoreType.Xray, "g1", "group",
+            children.Select(child => child.IndexId));
+        group.SetProtocolExtra(group.GetProtocolExtra() with { MultipleLoad = EMultipleLoad.RoundRobin });
+        var context = CoreConfigTestFactory.CreateContext(config, group, ECoreType.Xray);
+        foreach (var child in children)
+        {
+            context.AllProxiesMap[child.IndexId] = child;
+        }
+
+        var result = new CoreConfigV2rayService(context).GenerateClientConfigContent();
+
+        await result.Success.Should().BeTrue();
+        var cfg = JsonUtils.Deserialize<V2rayConfig>(result.Data!.ToString())!;
+        var balancer = cfg.routing.balancers!.Single();
+        await balancer.strategy!.type.Should().BeEqualTo("roundRobin");
+        var expectedOrder = count == 1
+            ? [Global.ProxyTag]
+            : Enumerable.Range(1, count).Select(i => $"{Global.ProxyTag}-{i}-node-{i}").ToArray();
+        await balancer.selector.SequenceEqual(balancer.selector.Order(StringComparer.Ordinal)).Should().BeTrue();
+        var actualOrder = balancer.selector
+            .Select(tag => cfg.outbounds.Single(outbound => outbound.tag == tag).settings.inboundTag)
+            .Select(inbound => cfg.routing.rules.Single(rule => rule.inboundTag?.Contains(inbound) == true).outboundTag);
+        await actualOrder.SequenceEqual(expectedOrder).Should().BeTrue();
+        await cfg.outbounds.Single(outbound => outbound.tag == balancer.fallbackTag).protocol.Should().BeEqualTo("blackhole");
+        await cfg.observatory!.subjectSelector.Should().BeEquivalentTo(balancer.selector);
+        await cfg.observatory.probeInterval.Should().BeEqualTo("15s");
+        await cfg.observatory.enableConcurrency.Should().BeTrue();
+        var defaultOutbound = cfg.outbounds.First();
+        await defaultOutbound.protocol.Should().BeEqualTo("loopback");
+        await cfg.routing.rules.First().inboundTag.Should().Contain(defaultOutbound.settings.inboundTag);
+        await cfg.routing.rules.First().balancerTag.Should().BeEqualTo(balancer.tag);
+        await cfg.routing.rules.Last().balancerTag.Should().BeEqualTo(balancer.tag);
+    }
+
+    [Test]
+    public async Task GenerateClientConfigContent_RoutedLoadBalancing_SharesFastHealthResultsWithLeastLoad()
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var first = CoreConfigTestFactory.CreateSocksNode(ECoreType.Xray, "n1", "node-1");
+        var second = CoreConfigTestFactory.CreateSocksNode(ECoreType.Xray, "n2", "node-2");
+        var children = new[] { first.IndexId, second.IndexId };
+        var main = CoreConfigTestFactory.CreatePolicyGroupNode(ECoreType.Xray, "g1", "main", children);
+        main.SetProtocolExtra(main.GetProtocolExtra() with { MultipleLoad = EMultipleLoad.LeastLoad });
+        var routed = CoreConfigTestFactory.CreatePolicyGroupNode(ECoreType.Xray, "g2", "routed", children);
+        routed.SetProtocolExtra(routed.GetProtocolExtra() with { MultipleLoad = EMultipleLoad.RoundRobin });
+        var context = CoreConfigTestFactory.CreateContext(config, main, ECoreType.Xray);
+        context.AllProxiesMap[first.IndexId] = first;
+        context.AllProxiesMap[second.IndexId] = second;
+        context.AllProxiesMap[$"remark:{routed.Remarks}"] = routed;
+        context.RoutingItem.RuleSet = JsonUtils.Serialize(new List<RulesItem>
+        {
+            new()
+            {
+                Enabled = true,
+                RuleType = ERuleType.Routing,
+                OutboundTag = routed.Remarks,
+                Domain = ["full:routed.example.com"],
+            }
+        });
+
+        var result = new CoreConfigV2rayService(context).GenerateClientConfigContent();
+
+        await result.Success.Should().BeTrue();
+        var cfg = JsonUtils.Deserialize<V2rayConfig>(result.Data!.ToString())!;
+        var route = cfg.routing.rules.Single(rule => rule.domain?.Contains("full:routed.example.com") == true);
+        var balancer = cfg.routing.balancers!.Single(candidate => candidate.tag == route.balancerTag);
+        await balancer.strategy!.type.Should().BeEqualTo("roundRobin");
+        await balancer.selector.Count.Should().BeEqualTo(2);
+        await cfg.observatory.Should().BeNull();
+        foreach (var member in balancer.selector)
+        {
+            await cfg.burstObservatory!.subjectSelector.Should().Contain(member);
+        }
+        await cfg.burstObservatory.subjectSelector.Should().Contain(Global.ProxyTag);
+        await cfg.burstObservatory.pingConfig!.interval.Should().BeEqualTo("15s");
+        await cfg.burstObservatory.pingConfig.sampling.Should().BeEqualTo(1);
+    }
+
+    [Test]
+    public async Task GenerateClientConfigContent_LoadBalancingTemplate_KeepsHealthChecksAndBlockingFallback()
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var child = CoreConfigTestFactory.CreateSocksNode(ECoreType.Xray, "n1", "node-1");
+        var group = CoreConfigTestFactory.CreatePolicyGroupNode(ECoreType.Xray, "g1", "group", [child.IndexId]);
+        group.SetProtocolExtra(group.GetProtocolExtra() with { MultipleLoad = EMultipleLoad.RoundRobin });
+        var context = CoreConfigTestFactory.CreateContext(config, group, ECoreType.Xray) with
+        {
+            FullConfigTemplate = new()
+            {
+                Enabled = true,
+                AddProxyOnly = true,
+                Config = """
+                         {
+                           "burstObservatory": {
+                             "subjectSelector": ["custom"],
+                             "pingConfig": { "interval": "5m", "sampling": 2 }
+                           }
+                         }
+                         """,
+            },
+        };
+        context.AllProxiesMap[child.IndexId] = child;
+
+        var result = new CoreConfigV2rayService(context).GenerateClientConfigContent();
+
+        await result.Success.Should().BeTrue();
+        var cfg = JsonUtils.Deserialize<V2rayConfig>(result.Data!.ToString())!;
+        await cfg.observatory.Should().BeNull();
+        await cfg.burstObservatory.pingConfig!.interval.Should().BeEqualTo("15s");
+        var balancer = cfg.routing.balancers!.Single();
+        await cfg.burstObservatory!.subjectSelector.Should().BeEquivalentTo(["custom", .. balancer.selector]);
+        await cfg.outbounds.Single(outbound => outbound.tag == balancer.fallbackTag).protocol.Should().BeEqualTo("blackhole");
+        await cfg.routing.rules.Should().Contain(rule => rule.balancerTag == balancer.tag);
+    }
+
+    [Test]
     public async Task GenerateClientConfigContent_ProxyChain_ShouldBuildDialerProxyChain()
     {
         var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
