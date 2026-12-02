@@ -188,9 +188,10 @@ public partial class CoreConfigV2rayService
             }
         }
 
-        if (HasHealthCheckedBalancer)
+        if (_coreConfig.observatory?.probeInterval == FastProbeInterval
+            || _coreConfig.burstObservatory?.pingConfig?.interval == FastProbeInterval)
         {
-            ApplyHealthCheckedTemplateObservatory(fullConfigTemplateNode);
+            ApplyFastTemplateObservatory(fullConfigTemplateNode);
         }
 
         var customOutboundsNode = new JsonArray();
@@ -250,7 +251,7 @@ public partial class CoreConfigV2rayService
         tag.StartsWith(PrimaryFirstInternalTagPrefix, StringComparison.Ordinal)
         || tag.StartsWith(HealthCheckedBalancerTagPrefix, StringComparison.Ordinal);
 
-    private void ApplyHealthCheckedTemplateObservatory(JsonNode template)
+    private static void ApplyFastTemplateObservatory(JsonNode template)
     {
         var observatory = template["observatory"] as JsonObject;
         if (template["burstObservatory"] is not JsonObject burst)
@@ -266,11 +267,7 @@ public partial class CoreConfigV2rayService
             .Distinct();
         burst["subjectSelector"] = JsonNode.Parse(JsonUtils.Serialize(selectors));
         var pingConfig = (burst["pingConfig"] ??= new JsonObject()).AsObject();
-        pingConfig["destination"] ??= observatory?["probeUrl"]?.DeepClone() ?? JsonValue.Create(_config.SpeedTestItem.SpeedPingTestUrl);
         pingConfig["interval"] = FastProbeInterval;
-        pingConfig["sampling"] = 1;
-        pingConfig["timeout"] = FastProbeTimeout;
-        pingConfig.Remove("connectivity");
         template.AsObject().Remove("observatory");
     }
 

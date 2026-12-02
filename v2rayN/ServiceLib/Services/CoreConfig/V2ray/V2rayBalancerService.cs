@@ -6,7 +6,7 @@ public partial class CoreConfigV2rayService
     private const string HealthCheckedBalancerTagPrefix = "v2rayn-health-checked-balancer-";
     internal const string HealthCheckedBalancerBlockTag = HealthCheckedBalancerTagPrefix + "block";
     private const string FastProbeInterval = "15s";
-    private const string FastProbeTimeout = "5s";
+    private const int BurstProbeSampleCount = 2;
 
     private bool HasHealthCheckedBalancer => _coreConfig.outbounds.Any(outbound => outbound.tag == HealthCheckedBalancerBlockTag);
 
@@ -58,7 +58,7 @@ public partial class CoreConfigV2rayService
                         destination = AppManager.Instance.Config.SpeedTestItem.SpeedPingTestUrl,
                         interval = "5m",
                         timeout = "30s",
-                        sampling = 2,
+                        sampling = BurstProbeSampleCount,
                     }
                 };
             }
@@ -167,7 +167,7 @@ public partial class CoreConfigV2rayService
         for (var index = 0; index < candidates.Count; index++)
         {
             // Xray sorts outbound tags lexically before rotating over them.
-            var orderedTag = $"{HealthCheckedBalancerTagPrefix}{tag}-member-{index:D10}";
+            var orderedTag = $"{HealthCheckedBalancerTagPrefix}{tag}-member-{index + 1:D10}";
             outbounds.Add(BuildLoopback(orderedTag, outboundTag: candidates[index]));
             orderedTags.Add(orderedTag);
         }
@@ -256,16 +256,11 @@ public partial class CoreConfigV2rayService
             return;
         }
 
-        // Xray resolves a single observatory. Share its health results across the active balancers.
+        // Xray resolves one observatory. Share the fast interval and keep the burst sample count.
         burst.subjectSelector = [.. (burst.subjectSelector ?? []).Concat(observatory.subjectSelector ?? []).Distinct()];
         if (burst.pingConfig is { } pingConfig)
         {
             pingConfig.interval = FastProbeInterval;
-            if (HasHealthCheckedBalancer)
-            {
-                pingConfig.sampling = 1;
-                pingConfig.timeout = FastProbeTimeout;
-            }
         }
         _coreConfig.observatory = null;
     }
